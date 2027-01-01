@@ -1,0 +1,58 @@
+<h2>Kick Stream Delay &amp; Viewer Count</h2>
+<p>Shows stream latency below the player, in the chat header and in the fullscreen controls. Restores hidden viewer counts, pauses catch-up when you manually rewind inside the live buffer, and lets you cut and download local 16:9 or 9:16 MP4 clips without publishing them on Kick.</p>
+<ul>
+<li><strong>Shared latency measurement:</strong> the below-player, chat and fullscreen indicators show the same latency estimate from the player’s buffer ahead, marked “≈”. The number does not depend on the computer’s clock.</li>
+<li><strong>Colour, speed chip and tooltip:</strong> the clock beside the latency is green up to the catch-up threshold, orange up to 4 seconds above it and red beyond. While catch-up runs, a speed chip such as 1.25× appears next to it. Hovering the latency below the player or in fullscreen shows the buffer ahead and explains the measurement.</li>
+<li><strong>Click to catch up to live:</strong> when there is buffered video to spare, clicking the latency (or pressing Enter or Space) jumps ahead in the video already downloaded and cuts the delay at once, without speeding up the audio. You can turn this off in the panel.</li>
+<li><strong>Pause when rewinding live:</strong> when you manually rewind inside the live buffer, playback returns to 1× immediately with an amber “1× paused” pill and a matching Diagnostics state. Automatic catch-up resumes once you return to live, click the pill, or switch channels.</li>
+<li><strong>Local clip downloader (16:9 &amp; 9:16 MP4):</strong> save a selected fragment from live/DVR or VOD without publishing on Kick and with no watermark, via the <strong>Cut clip</strong> icon on the bottom player bar next to “Clip” (including fullscreen) or right inside Kick’s clip editor beside Publish.</li>
+<li><strong>Fullscreen:</strong> a clock and seconds beside LIVE in the bottom control bar. The indicator hides with the controls and does not replace the one below the stream.</li>
+<li><strong>Hidden viewer counts:</strong> shows the available count below the player, on Browse cards, and in the Following and Recommended channels in the left sidebar instead of “LIVE”.</li>
+<li><strong>Mo’Kick compatibility:</strong> places the below-player indicator beside Mo’Kick’s statistics, avoids duplicate viewer counters and leaves playback-speed control to Mo’Kick.</li>
+<li><strong>Navigation support:</strong> handles switching channels and Browse navigation with a miniplayer. The list counters also work without a playing video.</li>
+<li><strong>Automatic catch-up:</strong> without Mo’Kick, the default settings allow live video to speed up to 1.25× above a 6-second buffer and return to 1× at 4 seconds. Manually changing playback speed or rewinding inside the live buffer suspends automatic catch-up for the current player. After a stall during catch-up it pauses for a few minutes, and it does not speed up a hidden, muted tab.</li>
+<li><strong>Diagnostics:</strong> latency and its source, a 60-second latency history sparkline, buffer ahead on a bar marked with the catch-up thresholds, playback speed, video quality, FPS, dropped frames and catch-up status (including rewind pause). Measurements refresh while this tab is open.</li>
+<li><strong>Quality and volume memory:</strong> separate options. Volume memory is on by default: until you change the volume, the player starts at 100%, and the level you pick is kept for every channel. Quality memory is off by default. They preserve your chosen quality, including Auto, and volume across channel changes, reloads and browser restarts. If the saved quality is unavailable, the script tries an available quality at the same or a lower resolution without overwriting your preference. Volume restoration does not force unmuting, and quality control is left to Mo’Kick when detected.</li>
+</ul>
+<p><strong>About the measurement:</strong> the latency is the player’s buffer ahead: how many seconds of video are already downloaded beyond what you see. It is an estimate, not a measurement of the entire path from the broadcaster’s camera to your screen. Viewer counts use Kick data and may be cached; they are not updated every second.</p>
+<h3>Settings and diagnostics</h3>
+<p>Open the Liquid Glass panel using the script icon in Kick’s top bar or <strong>Kick delay &amp; viewer settings</strong> in the Tampermonkey menu. A live status dot on the icon reflects current latency, changes are saved automatically without reloading, and pressing Escape closes the panel.</p>
+<p>Control below-player, chat and fullscreen latency, restored viewer counts, <strong>Pause when rewinding live</strong>, the <strong>Clips</strong> section (<strong>“Cut clip” icon on the player</strong> and <strong>Download in Kick’s clip editor</strong>), and quality/volume memory separately. Turn automatic catch-up off or adjust it: pick a buffer threshold with one click (Careful 7 s, Standard 6 s, Closer to live 5 s) or set your own from 4 to 30 seconds with <strong>Custom</strong>, and choose the speed with the 1.10×, 1.15×, 1.25× and 1.50× buttons. <strong>Click the delay to catch up</strong> turns click-to-catch-up on or off. Mo’Kick retains priority over playback speed control. When the panel does not fit on screen, scroll it to find more options; the screenshot shows it in full.</p>
+<p><strong>Language:</strong> Auto chooses Polish for a Polish browser language (such as pl-PL) and English for all other languages. You can also select <strong>Polski</strong> or <strong>English</strong> manually. Your choice is remembered and applies to the panel, diagnostics, clip downloader and this script’s on-page indicators.</p>
+<p><strong>Show button on Kick</strong> lets you hide the icon. The panel remains available through the Tampermonkey menu, including when the script is disabled using its main switch.</p>
+<p>Settings and saved clip framing presets stay local. The script does not send telemetry or video to external servers.</p>
+<p>The <strong>Diagnostics</strong> tab shows current stream measurements, a 60-second latency history chart and the source of the latency reading. The <strong>Buffer ahead</strong> bar shows the current buffer against the thresholds: catch-up starts past the right mark and stops at the left one. The screenshot contains actual measurements captured while testing the script.</p>
+<p><img src="https://iili.io/DEYaSDvv.png" alt="Settings (left) and diagnostics (right) in English." width="762"></p>
+<p><em>Settings (left) and diagnostics (right) in English.</em></p>
+<h3>Clip downloader (16:9 &amp; 9:16 MP4)</h3>
+<p>The <strong>Cut clip</strong> icon on the bottom player bar next to “Clip” (including fullscreen) and <strong>Download selected range (16:9 / 9:16)</strong> next to Publish in Kick’s clip editor open a local clipper without publishing on Kick or adding any watermark.</p>
+<ul>
+<li><strong>16:9 · Original:</strong> fast, lossless local TS-to-MP4 faststart remux (with B-frame <code>ctts</code> and <code>moov</code> placed at the beginning of the file).</li>
+<li><strong>9:16 · Vertical:</strong> hardware-accelerated processing in the browser via <strong>WebGL2 + WebCodecs GPU</strong> (<code>realtime</code> mode) with original <strong>AAC audio copied 1:1 without re-encoding</strong>. Choose between <strong>Center (Crop)</strong>, <strong>Blurred bg</strong> (GPU shader blur) and <strong>Split (Cam+Game)</strong> with two movable and corner-resizable boxes.</li>
+<li><strong>Extra conveniences:</strong> <strong>60 fps / 30 fps (2× faster)</strong> toggle, <strong>TikTok / Shorts zones</strong> overlay, live preview of the selected range with sound (sharing cached segments with export), per-channel framing memory, and streaming save directly to disk via the File System Access API with automatic Blob download fallback. Browsers without WebCodecs fall back to MediaRecorder.</li>
+</ul>
+<p><img src="https://iili.io/F7t73BsS.png" alt="16:9 and 9:16 clip downloader in Split mode with two resizable boxes, TikTok / Shorts safe zones and 60/30 fps toggle." width="880"></p>
+<p><em>Clip downloader 16:9 / 9:16 (Split mode: camera and game) - 100% local in your browser.</em></p>
+<h3>Fullscreen</h3>
+<p>The latency indicator sits beside LIVE in the bottom player bar and hides with the controls. The below-player indicator remains available after leaving fullscreen.</p>
+<p><img src="https://i.imgur.com/mrdTAg4.png" alt="Fullscreen - green latency indicator beside LIVE." width="402"></p>
+<p><em>Fullscreen - green latency indicator beside LIVE.</em></p>
+<h3>Below the player</h3>
+<p><img src="https://i.imgur.com/1dsv5jl.png" alt="Without Mo’Kick - latency on the left, viewer count on the right." width="221"></p>
+<p><em>Without Mo’Kick - latency on the left, viewer count on the right.</em></p>
+<p><img src="https://i.imgur.com/BTFK2dj.png" alt="With Mo’Kick - latency to the left of its statistics." width="521"></p>
+<p><em>With Mo’Kick - latency to the left of its statistics.</em></p>
+<p><img src="https://i.imgur.com/zIG5D2Z.png" alt="While catching up - orange latency with the 1.25× chip and the hover tooltip: reading, buffer ahead and “Click to catch up to live”." width="511"></p>
+<p><em>While catching up - orange latency with the 1.25× chip and the hover tooltip: reading, buffer ahead and “Click to catch up to live”.</em></p>
+<h3>Chat header</h3>
+<p>The chat indicator works independently of the one below the stream. When Mo’Kick already shows latency in the chat header, the script does not add a second indicator.</p>
+<p><img src="https://i.imgur.com/a7MrfU7.png" alt="Additional latency indicator in the chat header." width="340"></p>
+<p><em>Additional latency indicator in the chat header.</em></p>
+<h3>Browse: before and after</h3>
+<p>The hidden viewer count replaces LIVE in the thumbnail's top-left corner. A green dot and compact number match Kick's styling, with the full count available in the tooltip.</p>
+<p><img src="https://i.imgur.com/MfTkqJ1.png" alt="Before (left) and after (right): the viewer count replaces LIVE on the Browse card."></p>
+<p><em>Before (left) and after (right): the viewer count replaces LIVE on the Browse card.</em></p>
+<h3>Following and Recommended: before and after</h3>
+<p>Viewer counts replace “LIVE” in the left sidebar.</p>
+<p><img src="https://i.imgur.com/n5nRVfj.png" alt="Before (left) and after (right): restored viewer counts in Following and Recommended."></p>
+<p><em>Before (left) and after (right): restored viewer counts in Following and Recommended.</em></p>

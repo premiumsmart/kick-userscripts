@@ -1,0 +1,58 @@
+<h2>Kick - opóźnienie transmisji i liczba widzów</h2>
+<p>Pokazuje opóźnienie transmisji pod odtwarzaczem, w nagłówku czatu i w pasku sterowania na pełnym ekranie. Przywraca ukryte liczniki widzów, wstrzymuje przyspieszanie po ręcznym cofnięciu streama i pozwala lokalnie wycinać oraz pobierać klipy 16:9 i 9:16 jako MP4 bez publikowania ich na Kicku.</p>
+<ul>
+<li><strong>Wspólny pomiar opóźnienia:</strong> wskaźniki pod odtwarzaczem, w czacie i na pełnym ekranie pokazują ten sam szacunek opóźnienia z zapasu bufora odtwarzacza, oznaczony „≈”. Liczba nie zależy od zegara komputera.</li>
+<li><strong>Kolor, znacznik i podpowiedź:</strong> zegar przy opóźnieniu jest zielony do progu przyspieszania, pomarańczowy do 4 sekund ponad nim i czerwony powyżej. W trakcie przyspieszania obok widać znacznik prędkości, np. 1,25×. Po najechaniu na opóźnienie pod odtwarzaczem lub na pełnym ekranie podpowiedź pokazuje zapas bufora i wyjaśnia pomiar.</li>
+<li><strong>Kliknij, aby dogonić na żywo:</strong> gdy w buforze jest zapas, kliknięcie opóźnienia (albo Enter lub spacja) przeskakuje do przodu w już pobranym obrazie i od razu zmniejsza opóźnienie, bez przyspieszania dźwięku. Opcję można wyłączyć w panelu.</li>
+<li><strong>Pauza przy ręcznym cofaniu w buforze:</strong> gdy ręcznie cofniesz trwającą transmisję w buforze na żywo, skrypt od razu zwalnia do 1×, zmienia pigułkę na bursztynową („pauza 1×”) i pokazuje ten stan w Diagnostyce. Przyspieszanie wznawia się samo po powrocie na LIVE, po kliknięciu pigułki lub po zmianie kanału.</li>
+<li><strong>Wycinanie i pobieranie klipów (16:9 i 9:16 MP4):</strong> lokalne pobieranie wybranego fragmentu z live/DVR albo VOD bez publikowania na Kicku i bez znaku wodnego — przez ikonę <strong>Wytnij klip</strong> na dolnym pasku odtwarzacza obok przycisku „Klip” (również na pełnym ekranie) oraz przycisk pobierania obok „Opublikuj” w edytorze klipu Kicka.</li>
+<li><strong>Pełny ekran:</strong> zegar i liczba sekund obok LIVE, w dolnym pasku sterowania. Wskaźnik chowa się razem z kontrolkami i nie zastępuje wskaźnika pod transmisją.</li>
+<li><strong>Ukryte liczniki widzów:</strong> pokazuje dostępną liczbę pod odtwarzaczem, na kartach Przeglądaj oraz zamiast „LIVE” w Obserwowanych i Polecanych kanałach po lewej.</li>
+<li><strong>Zgodność z Mo’Kick:</strong> umieszcza opóźnienie obok statystyk rozszerzenia, unika podwójnych liczników widzów i pozostawia Mo’Kick sterowanie prędkością odtwarzania.</li>
+<li><strong>Przechodzenie między stronami:</strong> obsługuje zmianę kanału oraz wejście w Przeglądaj z miniodtwarzaczem. Liczniki na listach działają też bez odtwarzanego filmu.</li>
+<li><strong>Automatyczne przyspieszanie:</strong> bez Mo’Kick transmisja na żywo może domyślnie przyspieszyć do 1,25× po przekroczeniu 6 sekund bufora i wraca do 1× przy 4 sekundach. Ręczna zmiana prędkości lub cofnięcie w buforze wstrzymuje automat dla bieżącego odtwarzacza. Po przycięciu transmisji w trakcie przyspieszania automat odpuszcza na kilka minut, a w ukrytej, wyciszonej karcie nie przyspiesza.</li>
+<li><strong>Diagnostyka:</strong> odczyt opóźnienia i jego źródło, wykres historii z ostatnich 60 sekund, zapas bufora na pasku z zaznaczonymi progami przyspieszania, prędkość odtwarzania, jakość obrazu, FPS, pominięte klatki oraz stan przyspieszania (w tym wstrzymanie po cofnięciu). Dane są odświeżane podczas oglądania tej zakładki.</li>
+<li><strong>Pamięć jakości i głośności:</strong> osobne opcje. Pamięć głośności jest domyślnie włączona: dopóki nie zmienisz głośności, odtwarzacz startuje na 100%, a wybrany przez Ciebie poziom zostaje dla wszystkich kanałów. Pamięć jakości jest domyślnie wyłączona. Zachowują wybór jakości, także Auto, oraz poziom głośności przy zmianie kanału, odświeżeniu i ponownym uruchomieniu przeglądarki. Gdy wybrana jakość jest niedostępna, skrypt próbuje ustawić dostępną jakość o tej samej lub niższej rozdzielczości, zachowując zapisaną preferencję. Skrypt nie wymusza odciszenia, a przy Mo’Kick pozostawia mu sterowanie jakością.</li>
+</ul>
+<p><strong>O pomiarze:</strong> opóźnienie to zapas bufora odtwarzacza, czyli ile sekund obrazu jest już pobrane przed tym, co widzisz. To szacunek, a nie pełny pomiar od kamery nadawcy do Twojego ekranu. Liczniki widzów korzystają z danych Kicka, które mogą być buforowane; nie aktualizują się co sekundę.</p>
+<h3>Ustawienia i diagnostyka</h3>
+<p>Otwórz panel w stylu Liquid Glass ikoną skryptu w górnym pasku Kicka lub poleceniem <strong>Ustawienia Kick - opóźnienie i widzowie</strong> w menu Tampermonkey. Kropka na ikonie pokazuje bieżący stan opóźnienia, zmiany zapisują się automatycznie i działają bez odświeżania strony, a klawisz Escape zamyka panel.</p>
+<p>Włączaj osobno opóźnienie pod odtwarzaczem, w czacie i na pełnym ekranie, przywracanie liczników widzów, <strong>Pauza przy cofaniu w buforze</strong>, sekcję <strong>Klipy</strong> (<strong>Ikona „Wytnij klip” na odtwarzaczu</strong> i <strong>Pobierz w edytorze klipu Kicka</strong>) oraz pamięć jakości i głośności. Automatyczne przyspieszanie można wyłączyć lub dostosować: próg bufora wybierasz jednym kliknięciem (Ostrożnie 7 s, Standard 6 s, Bliżej live 5 s) albo ustawiasz przyciskiem <strong>Własny</strong> w zakresie 4-30 sekund, a prędkość przyciskami 1,10×, 1,15×, 1,25× i 1,50×. Opcja <strong>Klik w opóźnienie dogania na żywo</strong> włącza i wyłącza doganianie kliknięciem. Mo’Kick zachowuje pierwszeństwo w sterowaniu prędkością. Gdy panel nie mieści się na ekranie, przewiń go, aby zobaczyć dalsze opcje; na zrzucie pokazano go w całości.</p>
+<p><strong>Język:</strong> Auto wybiera polski dla polskiego języka przeglądarki (np. pl-PL), a angielski dla pozostałych. Można też wybrać ręcznie <strong>Polski</strong> lub <strong>English</strong>. Wybór zostaje zapamiętany i obejmuje panel, diagnostykę, wycinanie klipów oraz własne wskaźniki na stronie.</p>
+<p>Opcja <strong>Pokazuj przycisk na Kicku</strong> pozwala ukryć ikonę. Panel nadal można otworzyć przez menu Tampermonkey, także gdy skrypt jest wyłączony jego głównym przełącznikiem.</p>
+<p>Ustawienia i zapamiętane ramki klipów są lokalne. Skrypt nie wysyła telemetrii ani wideo na zewnętrzne serwery.</p>
+<p>Zakładka <strong>Diagnostyka</strong> pokazuje bieżące pomiary z transmisji, wykres historii opóźnienia z ostatnich 60 sekund i źródło odczytu. Pasek <strong>Zapas bufora</strong> pokazuje bieżący zapas na tle progów: przyspieszanie rusza po przekroczeniu prawej kreski i kończy się przy lewej. Wartości na zrzucie pochodzą z testu działającego skryptu.</p>
+<p><img src="https://iili.io/RKMiJ3H6.png" alt="Panel po polsku - ustawienia po lewej, diagnostyka po prawej." width="762"></p>
+<p><em>Panel po polsku - ustawienia po lewej, diagnostyka po prawej.</em></p>
+<h3>Wycinanie i pobieranie klipów (16:9 i 9:16)</h3>
+<p>Ikona <strong>Wytnij klip</strong> na dolnym pasku odtwarzacza obok przycisku „Klip” (również na pełnym ekranie) oraz przycisk <strong>Pobierz wybrany fragment (16:9 / 9:16)</strong> obok „Opublikuj” w edytorze klipu Kicka otwierają okno wycinania bez wysyłania klipu na kanał Kicka i bez znaku wodnego.</p>
+<ul>
+<li><strong>16:9 · Oryginał:</strong> błyskawiczny, bezstratny lokalny remux segmentów TS do MP4 faststart (z obsługą B-klatek <code>ctts</code> i <code>moov</code> na początku pliku).</li>
+<li><strong>9:16 · Telefon (Pion):</strong> sprzętowe przetwarzanie w przeglądarce przez <strong>WebGL2 + WebCodecs GPU</strong> (tryb <code>realtime</code>) z kopiowaniem oryginalnego dźwięku <strong>AAC 1:1 bez przekodowania</strong>. Dostępne są trzy tryby: <strong>Środek (Crop)</strong>, <strong>Rozmyte tło</strong> (blur liczony shaderem GPU) oraz <strong>Split (Kam+Gra)</strong> z dwiema przesuwanymi i skalowanymi za rogi ramkami.</li>
+<li><strong>Wygodne dodatki:</strong> przełącznik <strong>60 fps / 30 fps (2× szybciej)</strong>, podgląd nakładki <strong>Strefy TikTok / Shorts</strong>, żywy podgląd wybranego fragmentu z dźwiękiem (z pamięcią pobranych segmentów), zapamiętywanie ustawień ramek osobno dla każdego kanału oraz strumieniowy zapis prosto na dysk (File System Access API z automatycznym powrotem do zwykłego pobierania). Dla przeglądarek bez WebCodecs dostępny jest tryb zgodności oparty na MediaRecorder.</li>
+</ul>
+<p><img src="https://iili.io/EPShruLP.png" alt="Okno wycinania klipów 16:9 i 9:16 w trybie Split z dwiema ramkami, strefami TikTok / Shorts i przełącznikiem 60/30 fps." width="880"></p>
+<p><em>Wycinanie klipów 16:9 / 9:16 (tryb Split: kamerka i gra) - 100% lokalnie w przeglądarce.</em></p>
+<h3>Pełny ekran</h3>
+<p>Wskaźnik opóźnienia znajduje się obok LIVE w dolnym pasku sterowania. Pojawia się i chowa razem z kontrolkami. Wskaźnik pod transmisją nadal jest dostępny po wyjściu z pełnego ekranu.</p>
+<p><img src="https://i.imgur.com/fhqUZGF.png" alt="Pełny ekran - zielony wskaźnik opóźnienia obok LIVE." width="402"></p>
+<p><em>Pełny ekran - zielony wskaźnik opóźnienia obok LIVE.</em></p>
+<h3>Pod odtwarzaczem</h3>
+<p><img src="https://i.imgur.com/o0GLHM8.png" alt="Bez Mo’Kick - opóźnienie po lewej, liczba widzów po prawej." width="249"></p>
+<p><em>Bez Mo’Kick - opóźnienie po lewej, liczba widzów po prawej.</em></p>
+<p><img src="https://i.imgur.com/GpAfz75.png" alt="Z Mo’Kick - opóźnienie po lewej stronie jego statystyk." width="521"></p>
+<p><em>Z Mo’Kick - opóźnienie po lewej stronie jego statystyk.</em></p>
+<p><img src="https://i.imgur.com/br3KJ5h.png" alt="W trakcie przyspieszania - pomarańczowe opóźnienie ze znacznikiem 1,25× i podpowiedź po najechaniu: odczyt, zapas bufora i „Kliknij, aby dogonić na żywo”." width="536"></p>
+<p><em>W trakcie przyspieszania - pomarańczowe opóźnienie ze znacznikiem 1,25× i podpowiedź po najechaniu: odczyt, zapas bufora i „Kliknij, aby dogonić na żywo”.</em></p>
+<h3>Nagłówek czatu</h3>
+<p>Wskaźnik w czacie działa niezależnie od tego pod transmisją. Gdy Mo’Kick pokazuje już własne opóźnienie w nagłówku czatu, skrypt nie dodaje drugiego wskaźnika.</p>
+<p><img src="https://i.imgur.com/0KqBU5Y.png" alt="Dodatkowy wskaźnik opóźnienia w nagłówku czatu." width="340"></p>
+<p><em>Dodatkowy wskaźnik opóźnienia w nagłówku czatu.</em></p>
+<h3>Przeglądaj: przed i po</h3>
+<p>Ukryta liczba widzów zastępuje LIVE w lewym górnym rogu miniatury. Zielona kropka i krótki zapis mają styl Kicka, a pełna liczba jest dostępna w podpowiedzi.</p>
+<p><img src="https://i.imgur.com/N83Cgls.png" alt="Przed włączeniem skryptu (po lewej) i po włączeniu (po prawej): liczba widzów zamiast LIVE."></p>
+<p><em>Przed włączeniem skryptu (po lewej) i po włączeniu (po prawej): liczba widzów zamiast LIVE.</em></p>
+<h3>Obserwowane i Polecane: przed i po</h3>
+<p>W panelu po lewej liczba widzów zastępuje napis „LIVE”.</p>
+<p><img src="https://i.imgur.com/Av7LpjX.png" alt="Przed włączeniem skryptu (po lewej) i po włączeniu (po prawej): przywrócone liczniki w Obserwowanych i Polecanych."></p>
+<p><em>Przed włączeniem skryptu (po lewej) i po włączeniu (po prawej): przywrócone liczniki w Obserwowanych i Polecanych.</em></p>

@@ -29,7 +29,7 @@
 <p><strong>Show button on Kick</strong> lets you hide the icon. The panel remains available through the Tampermonkey menu, including when the script is disabled using its main switch.</p>
 <p>Settings and saved clip framing presets stay local. The script does not send telemetry or video to external servers.</p>
 <p>The <strong>Diagnostics</strong> tab shows current stream measurements, a 60-second latency history chart and the source of the latency reading. The <strong>Buffer ahead</strong> bar shows the current buffer against the thresholds: catch-up starts past the right mark and stops at the left one. The screenshot contains actual measurements captured while testing the script.</p>
-<p><img src="https://iili.io/DEYaSDvv.png" alt="Settings (left) and diagnostics (right) in English." width="762"></p>
+<p><img src="https://raw.githubusercontent.com/premiumsmart/kick-userscripts/main/scripts/kick-stream-delay-display/images/panel-en.png" alt="Settings (left) and diagnostics (right) in English." width="760"></p>
 <p><em>Settings (left) and diagnostics (right) in English.</em></p>
 <h3>Clip downloader (16:9 &amp; 9:16 MP4)</h3>
 <p>The <strong>Cut clip</strong> icon on the bottom player bar next to “Clip” (including fullscreen) and <strong>Download selected range (16:9 / 9:16)</strong> next to Publish in Kick’s clip editor open a local clipper without publishing on Kick or adding any watermark.</p>
@@ -38,7 +38,7 @@
 <li><strong>9:16 · Vertical:</strong> hardware-accelerated processing in the browser via <strong>WebGL2 + WebCodecs GPU</strong> (<code>realtime</code> mode) with original <strong>AAC audio copied 1:1 without re-encoding</strong>. Choose between <strong>Center (Crop)</strong>, <strong>Blurred bg</strong> (GPU shader blur) and <strong>Split (Cam+Game)</strong> with two movable and corner-resizable boxes.</li>
 <li><strong>Extra conveniences:</strong> <strong>60 fps / 30 fps (2× faster)</strong> toggle, <strong>TikTok / Shorts zones</strong> overlay, live preview of the selected range with sound (sharing cached segments with export), per-channel framing memory, and streaming save directly to disk via the File System Access API with automatic Blob download fallback. Browsers without WebCodecs fall back to MediaRecorder.</li>
 </ul>
-<p><img src="https://iili.io/F7t73BsS.png" alt="16:9 and 9:16 clip downloader in Split mode with two resizable boxes, TikTok / Shorts safe zones and 60/30 fps toggle." width="880"></p>
+<p><img src="https://raw.githubusercontent.com/premiumsmart/kick-userscripts/main/scripts/kick-stream-delay-display/images/clipper-en.png" alt="16:9 and 9:16 clip downloader in Split mode with two resizable boxes, TikTok / Shorts safe zones and 60/30 fps toggle." width="906"></p>
 <p><em>Clip downloader 16:9 / 9:16 (Split mode: camera and game) - 100% local in your browser.</em></p>
 <h3>Fullscreen</h3>
 <p>The latency indicator sits beside LIVE in the bottom player bar and hides with the controls. The below-player indicator remains available after leaving fullscreen.</p>

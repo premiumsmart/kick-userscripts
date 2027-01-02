@@ -2,7 +2,7 @@
 // @name         Kick Stream Delay & Viewer Count
 // @name:pl      Kick.com - Wycinanie klipów (16:9/9:16), opóźnienie transmisji i ukryci widzowie
 // @namespace    http://tampermonkey.net/
-// @version      1.3.1.19
+// @version      1.3.1.20
 // @description  Local 16:9 & 9:16 MP4 clip downloader (WebGL2/WebCodecs GPU, no publishing, no watermark), stream latency, hidden viewer counts, rewind pause, diagnostics and volume/quality memory. Mo'Kick compatible.
 // @description:pl Lokalne wycinanie i pobieranie klipów 16:9/9:16 MP4 (WebGL2/WebCodecs GPU, bez publikacji i znaku wodnego), opóźnienie transmisji, ukryci widzowie, pauza przy cofaniu i diagnostyka. Zgodny z Mo'Kick.
 // @author       Premiumsmart
@@ -1357,6 +1357,7 @@ const KickClipEncoder = (() => {
             : (src.cropMode === 'crop' ? 'crop' : 'contain');
         const camLayout = ['top', 'top-bottom'].includes(src.camLayout) ? src.camLayout : 'top';
         const contentFit = ['cover', 'contain'].includes(src.contentFit) ? src.contentFit : 'cover';
+        const dockMode = ['dock', 'center'].includes(src.dockMode) ? src.dockMode : 'dock';
         const bgFill = ['blur', 'black'].includes(src.bgFill) ? src.bgFill : 'blur';
         const rawRects = Array.isArray(src.camRects) ? src.camRects : [];
         const camRects = [0, 1, 2, 3].map(i => normalizeRect(
@@ -1369,6 +1370,7 @@ const KickClipEncoder = (() => {
             zeroMode,
             camLayout,
             contentFit,
+            dockMode,
             bgFill,
             cropPos: clamp(Number.isFinite(src.cropPos) ? src.cropPos : 50, 0, 100),
             splitRatio: clamp(Number.isFinite(src.splitRatio) ? src.splitRatio : 38, 25, 55),
@@ -1397,12 +1399,13 @@ const KickClipEncoder = (() => {
     }
 
     // Wylicza docelowy prostokąt (w px) dopasowany metodą contain bez ucinania boków.
-    function computeContainDestRect(rect, srcW, srcH, dx, dy, dw, dh) {
+    function computeContainDestRect(rect, srcW, srcH, dx, dy, dw, dh, alignMode = 'center') {
         const boxRatio = Math.max(0.05, (rect.w * srcW) / Math.max(1, rect.h * srcH));
         const targetRatio = Math.max(0.05, dw / Math.max(1, dh));
         if (boxRatio > targetRatio) {
             const th = dw / boxRatio;
-            return { x: dx, y: dy + (dh - th) / 2, w: dw, h: th };
+            const ty = alignMode === 'dock' ? dy : dy + (dh - th) / 2;
+            return { x: dx, y: ty, w: dw, h: th };
         }
         const tw = dh * boxRatio;
         return { x: dx + (dw - tw) / 2, y: dy, w: tw, h: dh };
@@ -1512,11 +1515,47 @@ const KickClipEncoder = (() => {
 
         const fsRectFlip = fsRect;
 
-        let progRect, progBlur, progBlit;
+        // Finalny blit tla blur: lekkie podbicie nasycenia, przyciemnienie i winieta gora/dol
+        const fsBgBlit = `#version 300 es
+            precision mediump float;
+            uniform sampler2D uTex;
+            in vec2 vUv;
+            out vec4 fragColor;
+            void main() {
+                vec3 col = texture(uTex, clamp(vUv, 0.0, 1.0)).rgb;
+                float luma = dot(col, vec3(0.299, 0.587, 0.114));
+                col = mix(vec3(luma), col, 1.22) * 0.50;
+                float vigTop = mix(1.0, 0.72, smoothstep(0.72, 1.0, vUv.y));
+                float vigBot = mix(0.46, 1.0, smoothstep(0.0, 0.48, vUv.y));
+                fragColor = vec4(col * vigTop * vigBot, 1.0);
+            }
+        `;
+
+        // Miekki cien lub cienka linia 1 px pod/nad ostrym ekranem 16:9
+        const fsShadow = `#version 300 es
+            precision mediump float;
+            uniform vec4 uColor;
+            uniform float uMode;
+            in vec2 vUv;
+            out vec4 fragColor;
+            void main() {
+                float alpha = uColor.a;
+                if (uMode > 0.5 && uMode < 1.5) {
+                    alpha = uColor.a * pow(max(vUv.y, 0.0001), 2.2);
+                } else if (uMode >= 1.5) {
+                    alpha = uColor.a * pow(max(1.0 - vUv.y, 0.0001), 2.2);
+                }
+                fragColor = vec4(uColor.rgb, alpha);
+            }
+        `;
+
+        let progRect, progBlur, progBlit, progBgBlit, progShadow;
         try {
             progRect = linkProgram(gl, vs, fsRect);
             progBlur = linkProgram(gl, vsFlip, fsBlur);
             progBlit = linkProgram(gl, vsFlip, fsRectFlip);
+            progBgBlit = linkProgram(gl, vsFlip, fsBgBlit);
+            progShadow = linkProgram(gl, vsFlip, fsShadow);
         } catch {
             return null;
         }
@@ -1543,8 +1582,8 @@ const KickClipEncoder = (() => {
         };
 
         const srcTex = createTex(0, 0);
-        const blurW = Math.max(64, Math.round(width / 4));
-        const blurH = Math.max(64, Math.round(height / 4));
+        const blurW = Math.max(48, Math.round(width / 6));
+        const blurH = Math.max(84, Math.round(height / 6));
         const fboTexA = createTex(blurW, blurH);
         const fboTexB = createTex(blurW, blurH);
         const fboA = gl.createFramebuffer();
@@ -1566,11 +1605,26 @@ const KickClipEncoder = (() => {
             uv: gl.getUniformLocation(progBlur, 'uUvRect'),
             dim: gl.getUniformLocation(progBlur, 'uDim')
         };
-        const uBlit = {
-            tex: gl.getUniformLocation(progBlit, 'uTex'),
-            uv: gl.getUniformLocation(progBlit, 'uUvRect'),
-            dim: gl.getUniformLocation(progBlit, 'uDim')
+        const uBgBlit = {
+            tex: gl.getUniformLocation(progBgBlit, 'uTex')
         };
+        const uShadow = {
+            color: gl.getUniformLocation(progShadow, 'uColor'),
+            mode: gl.getUniformLocation(progShadow, 'uMode')
+        };
+
+        function drawBlendRect(x, y, w, h, r, g, b, a, mode) {
+            if (w <= 0 || h <= 0) return;
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+            gl.viewport(Math.round(x), Math.round(height - y - h), Math.round(w), Math.round(h));
+            gl.enable(gl.BLEND);
+            gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+            gl.useProgram(progShadow);
+            gl.uniform4f(uShadow.color, r, g, b, a);
+            gl.uniform1f(uShadow.mode, mode);
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+            gl.disable(gl.BLEND);
+        }
 
         function drawQuad(x, y, w, h, uvX, uvY, uvW, uvH, dim = 1) {
             // W WebGL viewport y=0 jest na dole
@@ -1600,35 +1654,48 @@ const KickClipEncoder = (() => {
                 gl.clear(gl.COLOR_BUFFER_BIT);
                 return;
             }
-            // Przebieg 1: pokrycie tla do FBO A (z przycieciem cover 9:16 i rozmyciem poziomym)
             const bgRect = computeCoverSourceRect({ x: 0, y: 0, w: 1, h: 1 }, srcW, srcH, width, height);
+            gl.useProgram(progBlur);
+            gl.activeTexture(gl.TEXTURE0);
+            gl.uniform1i(uBlur.tex, 0);
+            gl.uniform1f(uBlur.dim, 1.0);
+
+            // Runda 1 H: src -> fboA
             gl.bindFramebuffer(gl.FRAMEBUFFER, fboA);
             gl.viewport(0, 0, blurW, blurH);
-            gl.useProgram(progBlur);
             gl.bindTexture(gl.TEXTURE_2D, srcTex);
-            gl.uniform1i(uBlur.tex, 0);
             gl.uniform4f(uBlur.uv, bgRect.x / srcW, bgRect.y / srcH, bgRect.w / srcW, bgRect.h / srcH);
-            gl.uniform2f(uBlur.dir, 2.2 / blurW, 0);
-            gl.uniform1f(uBlur.dim, 1.0);
+            gl.uniform2f(uBlur.dir, 1.6 / blurW, 0);
             gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-            // Przebieg 2: rozmycie pionowe do FBO B
+            // Runda 1 V: fboA -> fboB
             gl.bindFramebuffer(gl.FRAMEBUFFER, fboB);
             gl.viewport(0, 0, blurW, blurH);
             gl.bindTexture(gl.TEXTURE_2D, fboTexA);
             gl.uniform4f(uBlur.uv, 0, 0, 1, 1);
-            gl.uniform2f(uBlur.dir, 0, 2.2 / blurH);
-            gl.uniform1f(uBlur.dim, 0.56);
+            gl.uniform2f(uBlur.dir, 0, 1.6 / blurH);
             gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-            // Przebieg 3: rozmyte tlo na ekran
+            // Runda 2 H: fboB -> fboA (jedwabisty blur bez pasow)
+            gl.bindFramebuffer(gl.FRAMEBUFFER, fboA);
+            gl.viewport(0, 0, blurW, blurH);
+            gl.bindTexture(gl.TEXTURE_2D, fboTexB);
+            gl.uniform2f(uBlur.dir, 2.8 / blurW, 0);
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+            // Runda 2 V: fboA -> fboB
+            gl.bindFramebuffer(gl.FRAMEBUFFER, fboB);
+            gl.viewport(0, 0, blurW, blurH);
+            gl.bindTexture(gl.TEXTURE_2D, fboTexA);
+            gl.uniform2f(uBlur.dir, 0, 2.8 / blurH);
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+            // Finalny blit na ekran z nasyceniem 1.22x, przyciemnieniem 0.50 i winieta
             gl.bindFramebuffer(gl.FRAMEBUFFER, null);
             gl.viewport(0, 0, width, height);
-            gl.useProgram(progBlit);
+            gl.useProgram(progBgBlit);
             gl.bindTexture(gl.TEXTURE_2D, fboTexB);
-            gl.uniform1i(uBlit.tex, 0);
-            gl.uniform4f(uBlit.uv, 0, 0, 1, 1);
-            gl.uniform1f(uBlit.dim, 1.0);
+            gl.uniform1i(uBgBlit.tex, 0);
             gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         }
 
@@ -1637,9 +1704,23 @@ const KickClipEncoder = (() => {
             drawQuad(dx, dy, dw, dh, s.x / srcW, s.y / srcH, s.w / srcW, s.h / srcH, 1);
         }
 
-        function drawContainQuad(rect, srcW, srcH, dx, dy, dw, dh) {
-            const fit = computeContainDestRect(rect, srcW, srcH, dx, dy, dw, dh);
+        function drawContainQuad(rect, srcW, srcH, dx, dy, dw, dh, bgFill, alignMode) {
+            const fit = computeContainDestRect(rect, srcW, srcH, dx, dy, dw, dh, alignMode);
+            if (bgFill === 'blur') {
+                const shBot = Math.max(14, Math.round(height * 0.042));
+                drawBlendRect(fit.x, fit.y + fit.h, fit.w, shBot, 0, 0, 0, 0.74, 1.0);
+                if (alignMode !== 'dock' && fit.y > 2) {
+                    const shTop = Math.max(10, Math.round(height * 0.024));
+                    const topH = Math.min(shTop, fit.y);
+                    drawBlendRect(fit.x, Math.max(0, fit.y - topH), fit.w, topH, 0, 0, 0, 0.52, 2.0);
+                }
+            }
             drawQuad(fit.x, fit.y, fit.w, fit.h, rect.x, rect.y, rect.w, rect.h, 1);
+            const la = bgFill === 'blur' ? 0.14 : 0.08;
+            drawBlendRect(fit.x, fit.y + fit.h - 1, fit.w, 1, 1, 1, 1, la, 0.0);
+            if (alignMode !== 'dock' && fit.y > 1) {
+                drawBlendRect(fit.x, fit.y, fit.w, 1, 1, 1, 1, la, 0.0);
+            }
         }
 
         function drawCamStrip(indices, camRects, srcW, srcH, dx, dy, dw, dh, splitLR) {
@@ -1693,7 +1774,7 @@ const KickClipEncoder = (() => {
                     drawQuad(0, 0, width, height, sx / srcW, 0, cropW / srcW, 1, 1);
                 } else {
                     drawBackground(srcW, srcH, layout.bgFill);
-                    drawContainQuad({ x: 0, y: 0, w: 1, h: 1 }, srcW, srcH, 0, 0, width, height);
+                    drawContainQuad({ x: 0, y: 0, w: 1, h: 1 }, srcW, srcH, 0, 0, width, height, layout.bgFill, 'center');
                 }
             } else {
                 const activeCams = layout.camOrder.slice(0, layout.camCount);
@@ -1702,9 +1783,13 @@ const KickClipEncoder = (() => {
                     const bodyH = height - camH;
                     if (layout.contentFit === 'contain') {
                         drawBackground(srcW, srcH, layout.bgFill);
-                        drawCamStrip(activeCams, layout.camRects, srcW, srcH, 0, 0, width, camH, layout.splitLR);
-                        const availH = Math.max(Math.round(height * 0.25), Math.round(bodyH * 0.72));
-                        drawContainQuad(layout.gameRect, srcW, srcH, 0, camH, width, availH);
+                        if (layout.dockMode === 'dock') {
+                            drawContainQuad(layout.gameRect, srcW, srcH, 0, camH, width, bodyH, layout.bgFill, 'dock');
+                            drawCamStrip(activeCams, layout.camRects, srcW, srcH, 0, 0, width, camH, layout.splitLR);
+                        } else {
+                            drawCamStrip(activeCams, layout.camRects, srcW, srcH, 0, 0, width, camH, layout.splitLR);
+                            drawContainQuad(layout.gameRect, srcW, srcH, 0, camH, width, bodyH, layout.bgFill, 'center');
+                        }
                         drawSeparator(0, camH - 1, width, 2);
                     } else {
                         drawCamStrip(activeCams, layout.camRects, srcW, srcH, 0, 0, width, camH, layout.splitLR);
@@ -1719,12 +1804,12 @@ const KickClipEncoder = (() => {
                     const botH = totalCamH - topH;
                     const midH = height - topH - botH;
                     drawBackground(srcW, srcH, layout.bgFill);
-                    drawCamStrip(topCams, layout.camRects, srcW, srcH, 0, 0, width, topH, layout.splitLR);
                     if (layout.contentFit === 'contain') {
-                        drawContainQuad(layout.gameRect, srcW, srcH, 0, topH, width, midH);
+                        drawContainQuad(layout.gameRect, srcW, srcH, 0, topH, width, midH, layout.bgFill, 'center');
                     } else {
                         drawCoverQuad(layout.gameRect, srcW, srcH, 0, topH, width, midH);
                     }
+                    drawCamStrip(topCams, layout.camRects, srcW, srcH, 0, 0, width, topH, layout.splitLR);
                     drawCamStrip(botCams, layout.camRects, srcW, srcH, 0, topH + midH, width, botH, layout.splitLR);
                     drawSeparator(0, topH - 1, width, 2);
                     drawSeparator(0, topH + midH - 1, width, 2);
@@ -1744,6 +1829,8 @@ const KickClipEncoder = (() => {
             gl.deleteProgram(progRect);
             gl.deleteProgram(progBlur);
             gl.deleteProgram(progBlit);
+            gl.deleteProgram(progBgBlit);
+            gl.deleteProgram(progShadow);
         }
 
         return { mode: 'webgl2', canvas, draw, dispose };
@@ -1752,16 +1839,35 @@ const KickClipEncoder = (() => {
     function createCanvas2DRenderer(canvas, width, height) {
         const ctx = canvas.getContext('2d', { alpha: false });
         if (!ctx) throw new Error('Cannot initialize 2D or WebGL2 canvas context.');
+        const blurBufA = makeCanvas(160, 284);
+        const blurCtxA = blurBufA.getContext('2d');
+        const blurBufB = makeCanvas(160, 284);
+        const blurCtxB = blurBufB.getContext('2d');
 
         function drawBackground(source, srcW, srcH, bgFill) {
             ctx.fillStyle = '#050706';
             ctx.fillRect(0, 0, width, height);
             if (bgFill === 'black') return;
-            const bg = computeCoverSourceRect({ x: 0, y: 0, w: 1, h: 1 }, srcW, srcH, width, height);
-            ctx.save();
-            ctx.filter = 'blur(18px) brightness(0.56)';
-            ctx.drawImage(source, bg.x, bg.y, bg.w, bg.h, -24, -24, width + 48, height + 48);
-            ctx.restore();
+            const bg = computeCoverSourceRect({ x: 0, y: 0, w: 1, h: 1 }, srcW, srcH, blurBufA.width, blurBufA.height);
+            blurCtxA.clearRect(0, 0, blurBufA.width, blurBufA.height);
+            blurCtxA.save();
+            blurCtxA.filter = 'blur(12px) saturate(1.25) brightness(0.48)';
+            blurCtxA.drawImage(source, bg.x, bg.y, bg.w, bg.h, -24, -24, blurBufA.width + 48, blurBufA.height + 48);
+            blurCtxA.restore();
+
+            blurCtxB.clearRect(0, 0, blurBufB.width, blurBufB.height);
+            blurCtxB.save();
+            blurCtxB.filter = 'blur(6px)';
+            blurCtxB.drawImage(blurBufA, 0, 0, blurBufB.width, blurBufB.height);
+            blurCtxB.restore();
+
+            ctx.drawImage(blurBufB, 0, 0, width, height);
+            const vig = ctx.createLinearGradient(0, 0, 0, height);
+            vig.addColorStop(0, 'rgba(0,0,0,0.30)');
+            vig.addColorStop(0.55, 'rgba(0,0,0,0.14)');
+            vig.addColorStop(1, 'rgba(0,0,0,0.56)');
+            ctx.fillStyle = vig;
+            ctx.fillRect(0, 0, width, height);
         }
 
         function drawCover2D(source, rect, srcW, srcH, dx, dy, dw, dh) {
@@ -1769,13 +1875,25 @@ const KickClipEncoder = (() => {
             ctx.drawImage(source, s.x, s.y, s.w, s.h, dx, dy, dw, dh);
         }
 
-        function drawContain2D(source, rect, srcW, srcH, dx, dy, dw, dh) {
-            const fit = computeContainDestRect(rect, srcW, srcH, dx, dy, dw, dh);
+        function drawContain2D(source, rect, srcW, srcH, dx, dy, dw, dh, bgFill, alignMode) {
+            const fit = computeContainDestRect(rect, srcW, srcH, dx, dy, dw, dh, alignMode);
+            if (bgFill === 'blur') {
+                ctx.save();
+                ctx.shadowColor = 'rgba(0,0,0,0.72)';
+                ctx.shadowBlur = 22;
+                ctx.shadowOffsetY = 6;
+                ctx.fillStyle = '#050706';
+                ctx.fillRect(fit.x, fit.y, fit.w, fit.h);
+                ctx.restore();
+            }
             ctx.drawImage(
                 source,
                 rect.x * srcW, rect.y * srcH, rect.w * srcW, rect.h * srcH,
                 fit.x, fit.y, fit.w, fit.h
             );
+            ctx.strokeStyle = bgFill === 'blur' ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.08)';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(fit.x + 0.5, fit.y + 0.5, fit.w - 1, fit.h - 1);
         }
 
         function drawCamStrip2D(source, indices, camRects, srcW, srcH, dx, dy, dw, dh, splitLR) {
@@ -1820,7 +1938,7 @@ const KickClipEncoder = (() => {
                     ctx.drawImage(source, sx, 0, cropW, srcH, 0, 0, width, height);
                 } else {
                     drawBackground(source, srcW, srcH, layout.bgFill);
-                    drawContain2D(source, { x: 0, y: 0, w: 1, h: 1 }, srcW, srcH, 0, 0, width, height);
+                    drawContain2D(source, { x: 0, y: 0, w: 1, h: 1 }, srcW, srcH, 0, 0, width, height, layout.bgFill, 'center');
                 }
                 return;
             }
@@ -1830,9 +1948,13 @@ const KickClipEncoder = (() => {
                 const bodyH = height - camH;
                 if (layout.contentFit === 'contain') {
                     drawBackground(source, srcW, srcH, layout.bgFill);
-                    drawCamStrip2D(source, activeCams, layout.camRects, srcW, srcH, 0, 0, width, camH, layout.splitLR);
-                    const availH = Math.max(Math.round(height * 0.25), Math.round(bodyH * 0.72));
-                    drawContain2D(source, layout.gameRect, srcW, srcH, 0, camH, width, availH);
+                    if (layout.dockMode === 'dock') {
+                        drawContain2D(source, layout.gameRect, srcW, srcH, 0, camH, width, bodyH, layout.bgFill, 'dock');
+                        drawCamStrip2D(source, activeCams, layout.camRects, srcW, srcH, 0, 0, width, camH, layout.splitLR);
+                    } else {
+                        drawCamStrip2D(source, activeCams, layout.camRects, srcW, srcH, 0, 0, width, camH, layout.splitLR);
+                        drawContain2D(source, layout.gameRect, srcW, srcH, 0, camH, width, bodyH, layout.bgFill, 'center');
+                    }
                     ctx.fillStyle = '#0c100e';
                     ctx.fillRect(0, camH - 1, width, 2);
                 } else {
@@ -1849,12 +1971,12 @@ const KickClipEncoder = (() => {
                 const botH = totalCamH - topH;
                 const midH = height - topH - botH;
                 drawBackground(source, srcW, srcH, layout.bgFill);
-                drawCamStrip2D(source, topCams, layout.camRects, srcW, srcH, 0, 0, width, topH, layout.splitLR);
                 if (layout.contentFit === 'contain') {
-                    drawContain2D(source, layout.gameRect, srcW, srcH, 0, topH, width, midH);
+                    drawContain2D(source, layout.gameRect, srcW, srcH, 0, topH, width, midH, layout.bgFill, 'center');
                 } else {
                     drawCover2D(source, layout.gameRect, srcW, srcH, 0, topH, width, midH);
                 }
+                drawCamStrip2D(source, topCams, layout.camRects, srcW, srcH, 0, 0, width, topH, layout.splitLR);
                 drawCamStrip2D(source, botCams, layout.camRects, srcW, srcH, 0, topH + midH, width, botH, layout.splitLR);
                 ctx.fillStyle = '#0c100e';
                 ctx.fillRect(0, topH - 1, width, 2);
@@ -2210,6 +2332,7 @@ function createKickClipper({ fetchImpl = window.fetch.bind(window), onToast = ()
         cropPos: 50,
         camLayout: 'top',
         contentFit: 'cover',
+        dockMode: 'dock',
         bgFill: 'blur',
         splitRatio: 38,
         splitLR: 50,
@@ -2248,7 +2371,7 @@ function createKickClipper({ fetchImpl = window.fetch.bind(window), onToast = ()
             tagCrop: 'Kadr 9:16',
             tagGame: 'Ekran / Gra',
             tagCam: idx => `Kam ${idx}`,
-            fullScreenBtn: 'Cały ekran',
+            expandFullBtn: 'Rozciągnij 100%',
             swapBtn: 'Zamień',
             resetLayout: 'Resetuj kadr',
             zeroModeLabel: 'Tryb bez kamerki',
@@ -2260,8 +2383,11 @@ function createKickClipper({ fetchImpl = window.fetch.bind(window), onToast = ()
             contentFitLabel: 'Dopasowanie ekranu',
             fitCover: 'Wypełnij', fitCoverH: 'przytnij boki',
             fitContain: 'Cały ekran', fitContainH: 'bez ucinania',
+            dockModeLabel: 'Pozycja ekranu',
+            dockUnder: 'Doklej pod kamerkę',
+            dockCenter: 'Wyśrodkuj',
             bgFillLabel: 'Tło wolnego miejsca',
-            bgBlur: 'Rozmyte tło', bgBlurH: 'Blur GPU',
+            bgBlur: 'Rozmyte tło', bgBlurH: 'Blur GPU + cień',
             bgBlack: 'Czarne tło', bgBlackH: 'klasyczne',
             cropPosLabel: 'Pozycja kadru',
             splitRatioLabel: 'Wysokość kamerek',
@@ -2329,7 +2455,7 @@ function createKickClipper({ fetchImpl = window.fetch.bind(window), onToast = ()
             tagCrop: '9:16 frame',
             tagGame: 'Screen / Game',
             tagCam: idx => `Cam ${idx}`,
-            fullScreenBtn: 'Full screen',
+            expandFullBtn: 'Expand 100%',
             swapBtn: 'Swap',
             resetLayout: 'Reset framing',
             zeroModeLabel: 'No-camera mode',
@@ -2341,8 +2467,11 @@ function createKickClipper({ fetchImpl = window.fetch.bind(window), onToast = ()
             contentFitLabel: 'Screen fit',
             fitCover: 'Fill', fitCoverH: 'crop sides',
             fitContain: 'Full screen', fitContainH: 'no crop',
+            dockModeLabel: 'Screen position',
+            dockUnder: 'Dock under cam',
+            dockCenter: 'Center',
             bgFillLabel: 'Background fill',
-            bgBlur: 'Blurred bg', bgBlurH: 'GPU Blur',
+            bgBlur: 'Blurred bg', bgBlurH: 'GPU Blur + shadow',
             bgBlack: 'Black bg', bgBlackH: 'clean',
             cropPosLabel: 'Crop position',
             splitRatioLabel: 'Camera height',
@@ -2441,7 +2570,7 @@ function createKickClipper({ fetchImpl = window.fetch.bind(window), onToast = ()
             z-index: 0; pointer-events: none; transition: transform .36s cubic-bezier(.34,1.46,.5,1); }
         .seg-lens.dragging { transition: none; z-index: 3; background: rgba(255,255,255,.11); border-color: rgba(255,255,255,.62);
             box-shadow: inset 0 0 0 .5px rgba(255,255,255,.65), inset 3px 0 4px -2px rgba(255,90,90,.55),
-                inset -3px 0 4px -2px rgba(90,175,255,.55), 0 10px 24px rgba(0,0,0,.45); }
+                inset -3px 0 4px -2px rgba(180,220,255,.45), 0 10px 24px rgba(0,0,0,.45); }
         .seg-item { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
             min-height: 29px; padding: 2px 7px; border-radius: 999px; font-size: 11.4px; font-weight: 600;
             color: rgba(255,255,255,.84); white-space: nowrap; transition: color .16s ease, transform .18s ease; }
@@ -2460,7 +2589,7 @@ function createKickClipper({ fetchImpl = window.fetch.bind(window), onToast = ()
         .mini-link:hover { color: #fff; background: rgba(255,255,255,.15); }
         .mini-link.accent { color: #081504; background: #53fc18; border-color: #53fc18; }
         .mini-link.accent:hover { filter: brightness(1.06); color: #081504; }
-        .source-stage { position: relative; width: 100%; max-width: 416px; margin: 0 auto; aspect-ratio: 16 / 9;
+        .source-stage { position: relative; width: 100%; max-width: 388px; margin: 0 auto; aspect-ratio: 16 / 9;
             border-radius: 12px; overflow: hidden; background: #060908; border: 1px solid rgba(255,255,255,.14);
             user-select: none; touch-action: none; }
         .source-stage canvas { width: 100%; height: 100%; display: block; }
@@ -2495,13 +2624,39 @@ function createKickClipper({ fetchImpl = window.fetch.bind(window), onToast = ()
         .cam-pill { display: inline-flex; align-items: center; gap: 4px; padding: 1.5px 7px; border-radius: 999px;
             font-size: 9.8px; font-weight: 650; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); color: rgba(255,255,255,.88); }
         .cam-pill i { display: block; width: 6.5px; height: 6.5px; border-radius: 50%; background: var(--c); }
-        .controls-grid { display: flex; flex-direction: column; gap: 5px; margin-top: 6px; }
+        .controls-grid { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
         .ctrl-row { display: flex; align-items: center; justify-content: space-between; gap: 7px; flex-wrap: wrap; }
         .ctrl-label { font-size: 10.2px; font-weight: 650; color: rgba(255,255,255,.64); white-space: nowrap; min-width: 108px; }
         .ctrl-row .seg-bar { flex: 1; min-width: 165px; }
-        .slider-row { display: flex; align-items: center; gap: 7px; font-size: 10.6px; color: rgba(255,255,255,.76); }
+        .slider-row { display: flex; align-items: center; gap: 8px; font-size: 10.6px; color: rgba(255,255,255,.78); min-height: 20px; }
         .slider-row > span:first-child { min-width: 108px; }
-        .slider-row input[type="range"] { flex: 1; accent-color: #53fc18; height: 16px; }
+        .slider-row input[type="range"] { -webkit-appearance: none; appearance: none; flex: 1; height: 20px; background: transparent; cursor: pointer; margin: 0; }
+        .slider-row input[type="range"]:focus { outline: none; }
+        .slider-row input[type="range"]::-webkit-slider-runnable-track {
+            height: 6px; border-radius: 999px; border: 1px solid rgba(255,255,255,.14);
+            box-shadow: inset 0 1px 2px rgba(0,0,0,.45);
+            background: linear-gradient(90deg, #53fc18 0%, #53fc18 var(--pct, 50%), rgba(255,255,255,.16) var(--pct, 50%), rgba(255,255,255,.16) 100%);
+        }
+        .slider-row input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none; appearance: none; width: 16px; height: 16px; border-radius: 50%; margin-top: -6px;
+            background: #ffffff; border: 2px solid #53fc18;
+            box-shadow: 0 0 10px rgba(83,252,24,.48), 0 2px 6px rgba(0,0,0,.65);
+            transition: transform .14s ease, box-shadow .14s ease;
+        }
+        .slider-row input[type="range"]:hover::-webkit-slider-thumb,
+        .slider-row input[type="range"]:active::-webkit-slider-thumb {
+            transform: scale(1.14);
+            box-shadow: 0 0 14px rgba(83,252,24,.68), 0 2px 8px rgba(0,0,0,.72);
+        }
+        .slider-row input[type="range"]::-moz-range-track {
+            height: 6px; border-radius: 999px; border: 1px solid rgba(255,255,255,.14);
+            box-shadow: inset 0 1px 2px rgba(0,0,0,.45);
+            background: linear-gradient(90deg, #53fc18 0%, #53fc18 var(--pct, 50%), rgba(255,255,255,.16) var(--pct, 50%), rgba(255,255,255,.16) 100%);
+        }
+        .slider-row input[type="range"]::-moz-range-thumb {
+            width: 16px; height: 16px; border-radius: 50%; background: #ffffff; border: 2px solid #53fc18;
+            box-shadow: 0 0 10px rgba(83,252,24,.48), 0 2px 6px rgba(0,0,0,.65);
+        }
         .slider-row .num { min-width: 44px; text-align: right; color: #fff; font-weight: 650; }
         .preview-card { display: flex; flex-direction: column; justify-content: space-between; gap: 6px; }
         .preview-wrap { flex: 1; display: flex; justify-content: center; align-items: center; min-height: 232px; padding: 6px;
@@ -2651,6 +2806,7 @@ function createKickClipper({ fetchImpl = window.fetch.bind(window), onToast = ()
         camRects: cloneRects(DEFAULT_LAYOUT.camRects),
         camRect: { ...DEFAULT_LAYOUT.camRect },
         gameRect: { ...DEFAULT_LAYOUT.gameRect },
+        savedCoverGameRect: { ...DEFAULT_LAYOUT.gameRect },
         windowStart: 0,
         selStart: 0,
         selEnd: 30,
@@ -2663,6 +2819,15 @@ function createKickClipper({ fetchImpl = window.fetch.bind(window), onToast = ()
     const t = () => TEXT[currentLang] || TEXT.en;
     const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
     const snapEdge = (val, target) => Math.abs(val - target) < 0.02 ? target : val;
+    const isFullRect = r => r.x <= 0.01 && r.y <= 0.01 && r.w >= 0.99 && r.h >= 0.99;
+
+    function setSliderPct(el) {
+        const min = Number(el.min || 0);
+        const max = Number(el.max || 100);
+        const val = Number(el.value || 0);
+        const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
+        el.style.setProperty('--pct', `${clamp(pct, 0, 100).toFixed(1)}%`);
+    }
 
     function fmtClock(sec) {
         const s = Math.max(0, Math.floor(sec));
@@ -2705,6 +2870,7 @@ function createKickClipper({ fetchImpl = window.fetch.bind(window), onToast = ()
             cropPos: normalized.cropPos,
             camLayout: normalized.camLayout,
             contentFit: normalized.contentFit,
+            dockMode: normalized.dockMode,
             bgFill: normalized.bgFill,
             splitRatio: normalized.splitRatio,
             splitLR: normalized.splitLR,
@@ -2730,6 +2896,7 @@ function createKickClipper({ fetchImpl = window.fetch.bind(window), onToast = ()
             cropPos: state.cropPos,
             camLayout: state.camLayout,
             contentFit: state.contentFit,
+            dockMode: state.dockMode,
             bgFill: state.bgFill,
             splitRatio: state.splitRatio,
             splitLR: state.splitLR,
@@ -3054,6 +3221,9 @@ function createKickClipper({ fetchImpl = window.fetch.bind(window), onToast = ()
         };
         bar.addEventListener('pointerup', finish);
         bar.addEventListener('pointercancel', finish);
+        if (typeof ResizeObserver === 'function') {
+            new ResizeObserver(() => sync()).observe(bar);
+        }
         bar._syncSeg = sync;
         return sync;
     }
@@ -3196,7 +3366,7 @@ function createKickClipper({ fetchImpl = window.fetch.bind(window), onToast = ()
         refs.cropBox.hidden = !showCrop;
         refs.gameBox.hidden = !showGame;
         refs.btnSwap.hidden = !(is916 && state.camCount >= 2);
-        refs.btnFullScreen.hidden = !(is916 && state.camCount > 0);
+        refs.btnExpandFull.hidden = !(is916 && state.camCount > 0 && state.contentFit === 'contain' && !isFullRect(state.gameRect));
         refs.resetLayout.hidden = !is916;
 
         const cropW = 31.64;
@@ -3232,6 +3402,7 @@ function createKickClipper({ fetchImpl = window.fetch.bind(window), onToast = ()
         refs.zeroModeRow.hidden = !(is916 && state.camCount === 0);
         refs.camLayoutRow.hidden = !(is916 && state.camCount >= 2);
         refs.contentFitRow.hidden = !(is916 && state.camCount > 0);
+        refs.dockModeRow.hidden = !(is916 && state.camCount > 0 && state.contentFit === 'contain' && (state.camLayout === 'top' || state.camCount === 1));
         const needsBg = (state.camCount === 0 && state.zeroMode === 'contain')
             || (state.camCount > 0 && state.contentFit === 'contain');
         refs.bgFillRow.hidden = !(is916 && needsBg);
@@ -3241,12 +3412,15 @@ function createKickClipper({ fetchImpl = window.fetch.bind(window), onToast = ()
 
         refs.cropPosSlider.value = String(Math.round(state.cropPos));
         refs.cropPosVal.textContent = `${Math.round(state.cropPos)}%`;
+        setSliderPct(refs.cropPosSlider);
         refs.splitRatioSlider.value = String(Math.round(state.splitRatio));
         refs.splitRatioLabel.textContent = state.camLayout === 'top-bottom' && state.camCount >= 2
             ? txt.splitRatioTBLabel : txt.splitRatioLabel;
         refs.splitRatioVal.textContent = `${Math.round(state.splitRatio)}%`;
+        setSliderPct(refs.splitRatioSlider);
         refs.splitLRSlider.value = String(Math.round(state.splitLR));
         refs.splitLRVal.textContent = `${Math.round(state.splitLR)}/${100 - Math.round(state.splitLR)}`;
+        setSliderPct(refs.splitLRSlider);
 
         const q = sourceInfo?.selectedRendition;
         const srcW = q?.width || 1920;
@@ -3298,6 +3472,7 @@ function createKickClipper({ fetchImpl = window.fetch.bind(window), onToast = ()
         refs.zeroModeBar._syncSeg?.();
         refs.camLayoutBar._syncSeg?.();
         refs.contentFitBar._syncSeg?.();
+        refs.dockModeBar._syncSeg?.();
         refs.bgFillBar._syncSeg?.();
         refs.mTabBar._syncSeg?.();
         syncPlayControls();
@@ -3580,7 +3755,7 @@ function createKickClipper({ fetchImpl = window.fetch.bind(window), onToast = ()
                                 <span data-ui="sourceCard"></span>
                                 <div class="card-actions">
                                     <span class="badge" data-ui="sourceHint"></span>
-                                    <button type="button" class="mini-link accent" data-ui="btnFullScreen"></button>
+                                    <button type="button" class="mini-link accent" data-ui="btnExpandFull" hidden></button>
                                     <button type="button" class="mini-link" data-ui="btnSwap"></button>
                                     <button type="button" class="mini-link" data-ui="resetLayout"></button>
                                 </div>
@@ -3628,6 +3803,14 @@ function createKickClipper({ fetchImpl = window.fetch.bind(window), onToast = ()
                                         <div class="seg-lens"></div>
                                         <button type="button" class="seg-item" data-val="cover"><span data-ui="fitCover"></span><small data-ui="fitCoverH"></small></button>
                                         <button type="button" class="seg-item" data-val="contain"><span data-ui="fitContain"></span><small data-ui="fitContainH"></small></button>
+                                    </div>
+                                </div>
+                                <div class="ctrl-row" data-ui="dockModeRow" hidden>
+                                    <span class="ctrl-label" data-ui="dockModeLabel"></span>
+                                    <div class="seg-bar compact" style="--seg-n:2" data-ui="dockModeBar">
+                                        <div class="seg-lens"></div>
+                                        <button type="button" class="seg-item" data-val="dock"><span data-ui="dockUnder"></span></button>
+                                        <button type="button" class="seg-item" data-val="center"><span data-ui="dockCenter"></span></button>
                                     </div>
                                 </div>
                                 <div class="ctrl-row" data-ui="bgFillRow" hidden>
@@ -3775,7 +3958,7 @@ function createKickClipper({ fetchImpl = window.fetch.bind(window), onToast = ()
             title: q('title'), subtitle: q('subtitle'), close: q('close'), notice: q('notice'),
             aspectBar: q('aspectBar'), camCountWrap: q('camCountWrap'), camCountBar: q('camCountBar'),
             sourceCard: q('sourceCard'), sourceHint: q('sourceHint'),
-            btnFullScreen: q('btnFullScreen'), btnSwap: q('btnSwap'), resetLayout: q('resetLayout'),
+            btnExpandFull: q('btnExpandFull'), btnSwap: q('btnSwap'), resetLayout: q('resetLayout'),
             sourceStage: q('sourceStage'), sourceCanvas: q('sourceCanvas'),
             cropBox: q('cropBox'), gameBox: q('gameBox'),
             camBoxes: [q('camBox'), q('camBox1'), q('camBox2'), q('camBox3')],
@@ -3783,6 +3966,7 @@ function createKickClipper({ fetchImpl = window.fetch.bind(window), onToast = ()
             zeroModeRow: q('zeroModeRow'), zeroModeBar: q('zeroModeBar'),
             camLayoutRow: q('camLayoutRow'), camLayoutBar: q('camLayoutBar'),
             contentFitRow: q('contentFitRow'), contentFitBar: q('contentFitBar'),
+            dockModeRow: q('dockModeRow'), dockModeBar: q('dockModeBar'),
             bgFillRow: q('bgFillRow'), bgFillBar: q('bgFillBar'),
             cropPosRow: q('cropPosRow'), cropPosSlider: q('cropPosSlider'), cropPosVal: q('cropPosVal'),
             splitRatioRow: q('splitRatioRow'), splitRatioLabel: q('splitRatioLabel'), splitRatioSlider: q('splitRatioSlider'), splitRatioVal: q('splitRatioVal'),
@@ -3852,7 +4036,19 @@ function createKickClipper({ fetchImpl = window.fetch.bind(window), onToast = ()
             updateBoxesAndSliders();
         });
         initSegBar(refs.contentFitBar, () => state.contentFit, val => {
-            state.contentFit = val;
+            if (val === 'contain') {
+                if (!isFullRect(state.gameRect)) state.savedCoverGameRect = { ...state.gameRect };
+                state.contentFit = 'contain';
+                state.gameRect = { x: 0, y: 0, w: 1, h: 1 };
+            } else {
+                state.contentFit = 'cover';
+                if (isFullRect(state.gameRect)) state.gameRect = { ...state.savedCoverGameRect };
+            }
+            saveChannelLayout(currentSlug);
+            updateBoxesAndSliders();
+        });
+        initSegBar(refs.dockModeBar, () => state.dockMode, val => {
+            state.dockMode = val;
             saveChannelLayout(currentSlug);
             updateBoxesAndSliders();
         });
@@ -3918,9 +4114,8 @@ function createKickClipper({ fetchImpl = window.fetch.bind(window), onToast = ()
             saveChannelLayout(currentSlug);
             updateBoxesAndSliders();
         });
-        refs.btnFullScreen.addEventListener('click', () => {
+        refs.btnExpandFull.addEventListener('click', () => {
             state.gameRect = { x: 0, y: 0, w: 1, h: 1 };
-            state.contentFit = 'contain';
             saveChannelLayout(currentSlug);
             updateBoxesAndSliders();
         });
@@ -3940,7 +4135,10 @@ function createKickClipper({ fetchImpl = window.fetch.bind(window), onToast = ()
             state.camOrder = [0, 1, 2, 3];
             state.camRects = cloneRects(KickClipEncoder.DEFAULT_CAM_RECTS);
             state.camRect = { ...state.camRects[0] };
-            state.gameRect = { ...KickClipEncoder.DEFAULT_GAME_RECT };
+            state.savedCoverGameRect = { ...KickClipEncoder.DEFAULT_GAME_RECT };
+            state.gameRect = state.contentFit === 'contain'
+                ? { x: 0, y: 0, w: 1, h: 1 }
+                : { ...KickClipEncoder.DEFAULT_GAME_RECT };
             saveChannelLayout(currentSlug);
             updateBoxesAndSliders();
         });
@@ -4094,7 +4292,7 @@ function createKickClipper({ fetchImpl = window.fetch.bind(window), onToast = ()
         set('[data-ui="previewCard"]', txt.previewCard);
         set('[data-ui="tagCrop"]', txt.tagCrop);
         set('[data-ui="tagGame"]', txt.tagGame);
-        refs.btnFullScreen.textContent = txt.fullScreenBtn;
+        refs.btnExpandFull.textContent = txt.expandFullBtn;
         refs.btnSwap.textContent = `\u21C4 ${txt.swapBtn}`;
         refs.resetLayout.textContent = txt.resetLayout;
         set('[data-ui="zeroModeLabel"]', txt.zeroModeLabel);
@@ -4110,6 +4308,9 @@ function createKickClipper({ fetchImpl = window.fetch.bind(window), onToast = ()
         set('[data-ui="fitCoverH"]', txt.fitCoverH);
         set('[data-ui="fitContain"]', txt.fitContain);
         set('[data-ui="fitContainH"]', txt.fitContainH);
+        set('[data-ui="dockModeLabel"]', txt.dockModeLabel);
+        set('[data-ui="dockUnder"]', txt.dockUnder);
+        set('[data-ui="dockCenter"]', txt.dockCenter);
         set('[data-ui="bgFillLabel"]', txt.bgFillLabel);
         set('[data-ui="bgBlur"]', txt.bgBlur);
         set('[data-ui="bgBlurH"]', txt.bgBlurH);
@@ -4156,6 +4357,9 @@ function createKickClipper({ fetchImpl = window.fetch.bind(window), onToast = ()
 
         const saved = loadChannelLayout(slug);
         Object.assign(state, saved);
+        state.savedCoverGameRect = (saved.contentFit === 'cover' && !isFullRect(saved.gameRect))
+            ? { ...saved.gameRect }
+            : { ...KickClipEncoder.DEFAULT_GAME_RECT };
         state.exporting = false;
         sourceInfo = null;
         segmentCache.clear();
